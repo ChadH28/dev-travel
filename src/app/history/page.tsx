@@ -43,6 +43,18 @@ export default async function HistoryPage() {
                 <p className="text-xs text-slate-400 mb-3">
                   {new Date(trip.createdAt).toLocaleString()}
                 </p>
+                {trip.calculatedResults && trip.calculatedResults.length > 0 && (
+                  <div className="mb-3 p-3 bg-indigo-50/30 border border-slate-100 rounded-lg">
+                    <p className="text-xs font-medium text-slate-500 uppercase mb-1">
+                      Top Hub: {trip.calculatedResults[0]?.city},{' '}
+                      {trip.calculatedResults[0]?.country}
+                    </p>
+                    <p className="text-xs text-slate-600">
+                      {trip.calculatedResults[0]?.visaStatus} • Score:{' '}
+                      {trip.calculatedResults[0]?.totalScore}
+                    </p>
+                  </div>
+                )}
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-slate-100">

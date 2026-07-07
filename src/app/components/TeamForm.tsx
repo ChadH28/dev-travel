@@ -1,9 +1,17 @@
 'use client';
 
 import { useState } from 'react';
-import { saveItinerary, TeamMember } from '@/app/actions/saveItinerary';
+import {
+  saveItinerary,
+  TeamMember,
+  HubResult,
+} from '@/app/actions/saveItinerary';
 
-export default function TeamForm() {
+interface TeamFormProps {
+  onCalculated?: (results: HubResult[]) => void;
+}
+
+export default function TeamForm({ onCalculated }: TeamFormProps) {
   const [members, setMembers] = useState<TeamMember[]>([
     { name: '', city: '', passport: '' },
   ]);
@@ -54,6 +62,9 @@ export default function TeamForm() {
     if (result.ok) {
       alert('Team itinerary saved successfully!');
       setMembers([{ name: '', city: '', passport: '' }]);
+      if (result.calculatedResults && onCalculated) {
+        onCalculated(result.calculatedResults);
+      }
     } else {
       alert(`Error: ${result.error || 'Failed to save'}`);
     }

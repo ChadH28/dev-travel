@@ -1,7 +1,14 @@
+'use client';
+
+import { useState } from 'react';
 import TeamForm from '@/app/components/TeamForm';
+import ResultsDisplay from '@/app/components/ResultsDisplay';
 import Link from 'next/link';
+import { HubResult } from '@/app/actions/saveItinerary';
 
 export default function Home() {
+  const [results, setResults] = useState<HubResult[] | null>(null);
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4 py-16">
       <main className="w-full max-w-3xl space-y-8">
@@ -21,7 +28,8 @@ export default function Home() {
             </Link>
           </div>
         </div>
-        <TeamForm />
+        <TeamForm onCalculated={setResults} />
+        {results && <ResultsDisplay results={results} />}
       </main>
     </div>
   );
