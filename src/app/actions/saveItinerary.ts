@@ -34,12 +34,12 @@ export interface SaveResult {
   calculatedResults?: HubResult[];
 }
 
-// 4 hardcoded destination hubs
+// 4 destination hubs
 const HUBS: Array<{ city: string; country: string; countryCode: string }> = [
-  { city: 'Lisbon', country: 'Portugal', countryCode: 'pt' },
-  { city: 'Bangkok', country: 'Thailand', countryCode: 'th' },
-  { city: 'London', country: 'UK', countryCode: 'gb' },
-  { city: 'New York', country: 'USA', countryCode: 'us' },
+  { city: 'Lisbon', country: 'Portugal', countryCode: 'PT' },
+  { city: 'Bangkok', country: 'Thailand', countryCode: 'TH' },
+  { city: 'London', country: 'UK', countryCode: 'GB' },
+  { city: 'New York', country: 'USA', countryCode: 'US' },
 ];
 
 // Deterministic hash for stable mock values on server
@@ -51,14 +51,21 @@ function hashString(str: string): number {
   return Math.abs(hash);
 }
 
+// Convert USD to ZAR (1 USD ≈ 16.4 ZAR since Rand is ~0.061 of USD)
+const USD_TO_ZAR = 16.4;
+
 async function fetchPassportMatrix() {
   const url =
-    'https://raw.githubusercontent.com/ilyankou/passport-index-dataset/master/passport-index-matrix.json';
+    'https://cdn.jsdelivr.net/gh/ilyankou/passport-index-dataset@master/passport-index-matrix.json';
   try {
     const res = await fetch(url, { next: { revalidate: 86400 } });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      console.error(`Passport API failed with status: ${res.status}`);
+      return null;
+    }
     return res.json() as Promise<Record<string, Record<string, string>>>;
-  } catch {
+  } catch (err) {
+    console.error('Failed to fetch passport matrix:', err);
     return null;
   }
 }
@@ -67,7 +74,7 @@ async function geocodeCity(city: string): Promise<{ lat: number; lon: number } |
   const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(city)}`;
   try {
     const res = await fetch(url, {
-      headers: { 'User-Agent': 'dev-travel/1.0' },
+      headers: { 'User-Agent': 'dev-travel/1.0 (contact@yourdomain.com)' },
     });
     if (!res.ok) return null;
     const data = (await res.json()) as Array<{ lat: string; lon: string }>;
@@ -91,17 +98,29 @@ async function calculateHubsLive(
       let visaStatuses: string[] = [];
 
       for (const m of members) {
-        const passportKey = m.passport.charAt(0).toUpperCase() + m.passport.slice(1).toLowerCase();
+        const passportKey = m.passport
+          .trim()
+          .split(' ')
+          .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+          .join(' ');
         const hubKey = hub.countryCode;
         const status = passportMatrix?.[passportKey]?.[hubKey];
 
-        let friction = 50; // default required
+        let friction = 50;
         let visaText = 'Visa Required';
 
-        if (status === 'Visa-free') {
+        if (
+          status === '3' ||
+          status === 'Visa-free' ||
+          String(status).toLowerCase().includes('free')
+        ) {
           friction = 0;
           visaText = 'Visa Free';
-        } else if (status === 'Visa on arrival') {
+        } else if (
+          status === '2' ||
+          status === 'Visa on arrival' ||
+          String(status).toLowerCase().includes('arrival')
+        ) {
           friction = 15;
           visaText = 'Visa on Arrival';
         }
@@ -110,24 +129,24 @@ async function calculateHubsLive(
         visaStatuses.push(visaText);
       }
 
-      // Mock flight cost based on city length + deterministic hash
-      const baseCost = 600 + members.reduce((acc, m) => acc + m.city.length, 0) * 25;
+      // Mock flight cost calculation (in USD, then convert to ZAR)
+      const baseCostUsd = 600 + members.reduce((acc, m) => acc + m.city.length, 0) * 25;
       const variance = (hashString(hub.city) % 400) - 200;
-      const flightCost = Math.max(400, baseCost + variance);
+      const flightCost = Math.round(Math.max(400, baseCostUsd + variance) * USD_TO_ZAR);
 
-      // Mock wifi rating (higher is better, based on hub)
+      // Mock wifi rating
       const wifiRating = 50 + (hashString(hub.countryCode + 'wifi') % 60);
 
-      // Total score = flight cost + visa friction (lower is better)
+      // Total score (flight in ZAR + visa friction)
       const totalScore = flightCost + totalVisaFriction * 10;
 
       return {
         city: hub.city,
         country: hub.country,
-        countryCode: hub.countryCode,
+        countryCode: hub.countryCode.toLowerCase(),
         flightCost,
         visaFriction: totalVisaFriction,
-        visaStatus: visaStatuses[0] || 'N/A',
+        visaStatus: visaStatuses.join(', '),
         wifiRating,
         totalScore,
       };
@@ -144,17 +163,14 @@ export async function saveItinerary(
     const dataDir = join(process.cwd(), 'data');
     const filePath = join(dataDir, 'itineraries.json');
 
-    // Ensure directory exists
     await fs.mkdir(dataDir, { recursive: true });
 
-    // Sanitize: trim all string fields
     const sanitizedMembers: TeamMember[] = members.map((m) => ({
       name: m.name.trim(),
       city: m.city.trim(),
       passport: m.passport.trim(),
     }));
 
-    // Validate: reject if any field is empty after trim
     for (const m of sanitizedMembers) {
       if (!m.name || !m.city || !m.passport) {
         return {
@@ -164,19 +180,16 @@ export async function saveItinerary(
       }
     }
 
-    // Calculate hubs with live APIs
     const calculatedResults = await calculateHubsLive(sanitizedMembers);
 
-    // Read existing data, or start fresh
     let existing: ItineraryEntry[] = [];
     try {
       const raw = await fs.readFile(filePath, 'utf-8');
       existing = JSON.parse(raw);
     } catch {
-      // File doesn't exist or is empty – that's okay
+      // File doesn't exist yet – that's okay
     }
 
-    // Create new entry with calculated results
     const entry: ItineraryEntry = {
       id: crypto.randomUUID(),
       createdAt: new Date().toISOString(),
@@ -184,11 +197,9 @@ export async function saveItinerary(
       calculatedResults,
     };
 
-    // Append and write back
     const updated = [...existing, entry];
     await fs.writeFile(filePath, JSON.stringify(updated, null, 2), 'utf-8');
 
-    // Revalidate history page
     revalidatePath('/history');
 
     return { ok: true, calculatedResults };

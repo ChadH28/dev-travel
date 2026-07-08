@@ -46,8 +46,8 @@ export default function ResultsDisplay({ results }: ResultsDisplayProps) {
             <div className="space-y-2 text-sm">
               <div className="flex justify-between">
                 <span className="text-slate-400">Flight Estimate</span>
-                <span className="text-slate-900 font-medium">
-                  ${hub.flightCost.toLocaleString()}
+                 <span className="text-slate-900 font-medium">
+                  R{hub.flightCost.toLocaleString()}
                 </span>
               </div>
               <div className="flex justify-between">
